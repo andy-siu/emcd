@@ -86,6 +86,17 @@ export function OutputsView() {
       ),
       div(
         { class: "action-block settings-card" },
+        div(
+          { class: "action-note" },
+          "Just the rear position light goes dark; headlight and front position stay on. Release before switching between this and all lights."
+        ),
+        button(
+          { class: "action writes", disabled: () => busy.val !== "", onclick: () => void run("off rear") },
+          () => (busy.val === "off rear" ? "⏳  Working…" : "🌑  Rear position light off")
+        )
+      ),
+      div(
+        { class: "action-block settings-card" },
         div({ class: "action-note" }, "Ends the hold at once; the lamps return to the bike's own control."),
         button(
           { class: "action", disabled: () => busy.val !== "", onclick: () => void run("restore") },
