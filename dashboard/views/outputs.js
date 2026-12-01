@@ -4,9 +4,10 @@
 //
 // ⚠️ The tab makes no request when it opens and never polls. Its only traffic is the one console
 // command a button sends (`lights off` / `lights restore`, as typed at emcool>), so it cannot starve
-// or drop the Bluetooth link the way a status fetch did, and it always shows both buttons. What the
-// bike answers is printed under them.
+// or drop the Bluetooth link the way a status fetch did, it always shows both buttons, and it does
+// not need a link to be up already: a tap connects. What the bike answers is printed under them.
 import van from "../vendor/van-1.6.1.js";
+import { BLE_MODE, chooseAndConnect, deviceChosen } from "../lib/ble-link.js";
 import { request } from "../lib/transport.js";
 import { MUTED } from "../lib/colors.js";
 
@@ -16,22 +17,44 @@ const busy = van.state(/** @type {"" | "off" | "restore"} */ (""));
 const result = van.state("");
 
 /** @param {"off" | "restore"} which */
+function sendLine(which) {
+  return request("/console", {
+    method: "POST",
+    headers: { "X-Emcool": "console", "Content-Type": "application/json" },
+    body: JSON.stringify({ line: `lights ${which}` }),
+  });
+}
+
+/**
+ * One tap, one console line. Nothing here needs the link to be up beforehand: the tunnel connects
+ * when asked, a bike that was never chosen is chosen on this very tap (a Bluetooth chooser needs a
+ * user gesture, and the tap is one), and a stale link gets one more go. Both lines are safe to send
+ * twice — a second `lights off` only restarts the hold's timer. The hold itself lives on the bike,
+ * so it goes on whether or not Bluetooth stays up afterwards.
+ * @param {"off" | "restore"} which
+ */
 async function run(which) {
   if (busy.val) return;
   busy.val = which;
-  result.val = "Working…";
+  result.val = "Connecting…";
   try {
-    const response = await request("/console", {
-      method: "POST",
-      headers: { "X-Emcool": "console", "Content-Type": "application/json" },
-      body: JSON.stringify({ line: `lights ${which}` }),
-    });
+    if (BLE_MODE && !deviceChosen()) await chooseAndConnect();
+    result.val = "Working…";
+    /** @type {Awaited<ReturnType<typeof sendLine>>} */
+    let response;
+    try {
+      response = await sendLine(which);
+    } catch {
+      result.val = "Reconnecting…";
+      await new Promise(resolve => setTimeout(resolve, 1000));
+      response = await sendLine(which);
+    }
     const reply = /** @type {{ ok?: boolean, output?: string }} */ (await response.json());
     result.val = (reply.output ?? "").trim() || (reply.ok ? "Done." : "The bike gave no answer.");
   } catch (error) {
     result.val =
       `Could not reach emcool — ${error instanceof Error ? error.message : String(error)}. ` +
-      "The lights may or may not have changed; check the bike.";
+      "The lights may or may not have changed; check the bike, or tap again.";
   } finally {
     busy.val = "";
   }
