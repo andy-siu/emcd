@@ -1135,14 +1135,21 @@ function LiveLightsButton(off, holding) {
       {
         class: off ? "action writes" : "action",
         onkeydown: refuseKeyRepeat,
-        disabled: () => busy.val || writing.val || (off ? !canWrite() : false),
+        // canReach, not canWrite: the firmware exempts lights-off from the parameter-table gate (it
+        // writes no parameter), so an unconfirmed table must not grey the button out. The bike-state
+        // gate (parked, out of drive, not charging) still applies, as it does in the firmware.
+        disabled: () => busy.val || writing.val || (off ? !canReach() : false),
         onclick: () => {
-          if (armed.val !== key) {
-            arm(key);
-            return;
-          }
-          if (!armDwellElapsed()) {
-            return;
+          // Lights off is one tap: it is reversible, self-releasing and the release is one tap away.
+          // Only the release keeps the two-tap arm.
+          if (!off) {
+            if (armed.val !== key) {
+              arm(key);
+              return;
+            }
+            if (!armDwellElapsed()) {
+              return;
+            }
           }
           armed.val = "";
           void performLiveLights(off);
@@ -1156,15 +1163,12 @@ function LiveLightsButton(off, holding) {
           return "⏳  Working…";
         }
         if (off) {
-          if (armed.val === key) {
-            return holding ? "⚠️  Tap again to extend the hold" : "⚠️  Tap again to turn the lights OFF now";
-          }
           return holding ? "🌑  Keep them off (restart the timer)" : "🌑  Turn off headlight & position lights NOW";
         }
         return armed.val === key ? "⚠️  Tap again to release" : "💡  Release — lights back on";
       }
     ),
-    () => (armed.val === key ? "Confirm" : off ? "Hold off" : "Release")
+    () => (off ? "Hold off" : armed.val === key ? "Confirm" : "Release")
   );
 }
 
