@@ -25,6 +25,7 @@ export const TABS = /** @type {const} */ ([
   { name: "charge", label: "Charge" },
   { name: "all", label: "All" },
   { name: "faults", label: "Faults" },
+  { name: "outputs", label: "Outputs" },
 ]);
 
 /** @typedef {(typeof TABS)[number]["name"]} TabName */
@@ -40,6 +41,7 @@ export const ROUTES = /** @type {const} */ ([
   { name: "all", tab: "all", label: "All", hash: "#all" },
   { name: "faults", tab: "faults", label: "Faults", hash: "#faults" },
   { name: "fault-report", tab: "faults", label: "Fault report", hash: "#faults/report" },
+  { name: "outputs", tab: "outputs", label: "Outputs", hash: "#outputs" },
 ]);
 /** @typedef {(typeof ROUTES)[number]["name"]} ViewName */
 

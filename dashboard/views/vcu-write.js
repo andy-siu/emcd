@@ -7,7 +7,6 @@ import { ageInWords, hexWord } from "../lib/format.js";
 import { arm, armDwellElapsed, armed, refuseKeyRepeat } from "../lib/arming.js";
 import { describeStampEvidence } from "../lib/service-stamp.js";
 import { request } from "../lib/transport.js";
-import { PsuHoldCard } from "./psu-hold.js";
 import { refreshStoredCodes } from "../lib/fault-data.js";
 import { loadRecordedValues } from "./recorded-values.js";
 
@@ -236,6 +235,47 @@ const SAVED_LIGHTS_KEY = "emcool.lightHealthyMax";
  */
 const headlightExpected = van.state(/** @type {number | null} */ (null));
 
+/** The one-button "Headlight & position lights" section — the key-cycle variant. */
+function PositionLightsSection() {
+  return AllLightsSection(
+    "Headlight & position lights",
+    POSITION_LIGHT_CIRCUITS,
+    "front-lights",
+    "Runs the headlight move on three circuits — headlight, front position and rear position — in one " +
+      "session. Stop/brake and indicators are left alone, so the bike keeps its brake light and blinkers. " +
+      "Each comes up off at the next key-cycle with its own open-circuit fault on the dash. Reversible: " +
+      "disabling first saves each circuit's healthy value, and restore writes those back.",
+    "⚠️ Leaves the bike without a headlight or position lights — not road-legal after dark. For a parked or " +
+      "stand-bound bike only; restore before riding."
+  );
+}
+
+/**
+ * The Outputs tab's controls: switch the headlight and position lights off, live (no key-cycle)
+ * or at the next key-cycle. The live section appears only when LIGHTS_CONTROL_ENABLED is on.
+ */
+export function OutputsControls() {
+  return div(
+    { class: "write-controls" },
+    Availability(false),
+    () => (!hasControls() && message.val ? div({ class: "action-note failure" }, message.val) : div()),
+    () =>
+      hasControls()
+        ? div(
+            LiveLightsSection(),
+            state.val?.status.lights?.enabled
+              ? div()
+              : div(
+                  { class: "action-note" },
+                  "Live lights-off (no key-cycle) is off: set LIGHTS_CONTROL_ENABLED 1 and restart. " +
+                    "The key-cycle option below works without it."
+                ),
+            PositionLightsSection()
+          )
+        : div()
+  );
+}
+
 export function VcuWrite() {
   return div(
     // The only amber heading: the line the sheet's read half ends at.
@@ -256,7 +296,6 @@ export function VcuWrite() {
           )
         : div(),
     Availability(),
-    PsuHoldCard(),
     // ⚠️ The one thing that MUST render when there are no controls: why there are none.
     // `message`'s only other home is Outcome(), inside the branch hasControls() has just
     // switched off, so the loudest failure this section has was being written to a node
@@ -275,17 +314,7 @@ export function VcuWrite() {
             ParameterForm(),
             LiveLightsSection(),
             HeadlightSection(),
-            AllLightsSection(
-              "Headlight & position lights",
-              POSITION_LIGHT_CIRCUITS,
-              "front-lights",
-              "Runs the headlight move on three circuits — headlight, front position and rear position — in one " +
-                "session. Stop/brake and indicators are left alone, so the bike keeps its brake light and blinkers. " +
-                "Each comes up off at the next key-cycle with its own open-circuit fault on the dash. Reversible: " +
-                "disabling first saves each circuit's healthy value, and restore writes those back.",
-              "⚠️ Leaves the bike without a headlight or position lights — not road-legal after dark. For a parked or " +
-                "stand-bound bike only; restore before riding."
-            ),
+            PositionLightsSection(),
             AllLightsSection(
               "All lights",
               LIGHT_CIRCUITS,

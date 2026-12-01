@@ -73,15 +73,9 @@ export function HeaderTitle() {
   return slot;
 }
 
+// The PSU hold is an SSH-only control now, so its notice has nowhere of its own to go.
 function openNotice() {
-  if (psuHoldState.rawVal?.on) {
-    if (destination.rawVal !== "advanced-service") {
-      openDestination("advanced-service", "psu-hold");
-    }
-    requestAnimationFrame(() => document.getElementById("psu-hold")?.scrollIntoView({ block: "center" }));
-  } else {
-    openDestination("settings");
-  }
+  openDestination("settings");
 }
 
 /** @typedef {{slot:HTMLDivElement,brand:HTMLSpanElement,notice:HTMLButtonElement,label:HTMLSpanElement,count:HTMLSpanElement,measure:HTMLSpanElement,icon:Element}} TitleContext */
