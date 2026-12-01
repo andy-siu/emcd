@@ -264,29 +264,6 @@ function PositionLightsSection() {
   );
 }
 
-/**
- * The Outputs tab's controls: switch the headlight and position lights off, live (no key-cycle)
- * or at the next key-cycle. The live section appears only when LIGHTS_CONTROL_ENABLED is on.
- */
-export function OutputsControls() {
-  return div(
-    { class: "write-controls" },
-    Availability(false),
-    () =>
-      !state.val && message.val
-        ? div(
-            { class: "action-note failure" },
-            message.val,
-            button({ class: "settings-button", onclick: () => void refreshOutputs() }, "Try again")
-          )
-        : div(),
-    // Always rendered, whatever the status says: a missed or refused /vcu-write read must not hide
-    // the options. The buttons stay disabled (canReach) until the status says writing is possible,
-    // and Availability above gives the reason.
-    div(LiveLightsSection(), () => (state.val ? liveLightsNote() : div()), PositionLightsSection())
-  );
-}
-
 export function VcuWrite() {
   return div(
     // The only amber heading: the line the sheet's read half ends at.
@@ -2701,21 +2678,6 @@ async function send(query) {
 /** @param {string} label @param {() => Element} control */
 function Field(label, control) {
   return div({ class: "probe-field" }, div({ class: "probe-label" }, label), control());
-}
-
-/**
- * The Outputs tab's refresh: the status only, `list=0`. The parameter listing is 14 KB of the 22 KB
- * the full status asks for and nothing here uses it, so a flaky link has far less to drop.
- * Retries once, because the first request after a tab change is the one that tends to fail.
- */
-export async function refreshOutputs() {
-  armed.val = "";
-  lightsProgress.val = "";
-  message.val = "";
-  if (!(await fetchStatus(false, 0, true))) {
-    message.val = "";
-    await fetchStatus(false, 0, true);
-  }
 }
 
 /** Called by ./service-mode.js whenever the sheet opens. Refreshes, disarms and re-folds everything. */
