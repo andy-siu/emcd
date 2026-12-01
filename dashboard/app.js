@@ -15,6 +15,7 @@ import { ChargeControlsView } from "./views/charge-controls.js";
 import { ChargeView } from "./views/charge.js";
 import { AllView } from "./views/all.js";
 import { FaultsView } from "./views/faults.js";
+import { OutputsView } from "./views/outputs.js";
 import { FaultReportView } from "./views/fault-report.js";
 import { Sheet, hasTroubleCodes, refreshStatus } from "./views/sheet.js";
 import { Header } from "./views/header.js";
@@ -63,6 +64,7 @@ const VIEWS = {
   all: AllView,
   faults: FaultsView,
   "fault-report": FaultReportView,
+  outputs: OutputsView,
 };
 
 // Routing before anything else: startRouting() sets the tab from the URL, so the first
