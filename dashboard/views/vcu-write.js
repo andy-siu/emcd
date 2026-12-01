@@ -219,6 +219,13 @@ const LIGHT_CIRCUITS = [
   { label: "indicators", param: "INDICATOR_MAX_CURR_TH", off: 500, catalogue: 500 },
 ];
 
+/**
+ * The three forward-facing circuits — headlight, front position, rear position — for the
+ * "Headlight & position lights" buttons. A subset of LIGHT_CIRCUITS, so it leaves stop / brake
+ * and the indicators alone and shares their saved healthy values for restore.
+ */
+const POSITION_LIGHT_CIRCUITS = LIGHT_CIRCUITS.slice(0, 3);
+
 /** localStorage key for this bike's saved healthy light MAX values, a name→mA map. See savedLightValues. */
 const SAVED_LIGHTS_KEY = "emcool.lightHealthyMax";
 
@@ -266,8 +273,29 @@ export function VcuWrite() {
         ? div(
             { class: "write-controls" },
             ParameterForm(),
+            LiveLightsSection(),
             HeadlightSection(),
-            AllLightsSection(),
+            AllLightsSection(
+              "Headlight & position lights",
+              POSITION_LIGHT_CIRCUITS,
+              "front-lights",
+              "Runs the headlight move on three circuits — headlight, front position and rear position — in one " +
+                "session. Stop/brake and indicators are left alone, so the bike keeps its brake light and blinkers. " +
+                "Each comes up off at the next key-cycle with its own open-circuit fault on the dash. Reversible: " +
+                "disabling first saves each circuit's healthy value, and restore writes those back.",
+              "⚠️ Leaves the bike without a headlight or position lights — not road-legal after dark. For a parked or " +
+                "stand-bound bike only; restore before riding."
+            ),
+            AllLightsSection(
+              "All lights",
+              LIGHT_CIRCUITS,
+              "all-lights",
+              `Runs the headlight move on all ${LIGHT_CIRCUITS.length} circuits — headlight, front and rear position, ` +
+                "stop/brake and indicators. Each comes up off at the next key-cycle with its own open-circuit fault on the " +
+                "dash. Reversible: disabling first saves each circuit's healthy value, and restore writes those back.",
+              "⚠️ Leaves the bike NOT road-legal — no brake light, no indicators, no headlight. For a parked or " +
+                "stand-bound bike only; restore every light before riding."
+            ),
             ResetVcuSection(),
             ServiceActions(),
             Journal()
@@ -998,6 +1026,123 @@ function HeadlightButton(off) {
 }
 
 /**
+ * Headlight, front position and rear position OFF right now, no key-cycle, and back on at a tap.
+ *
+ * ⚠️ A different mechanism from the sections below, which write a fault threshold the VCU only reads at
+ * its next key-cycle. This one forces the three VCU-Safety outputs dark over a live diagnostic session
+ * (0x2F) that emcool then HOLDS: the lamps stay off exactly as long as the hold runs. Nothing is written
+ * to the bike's EEPROM and no fault is left on the dash. The hold ends on Restore, after the firmware's
+ * LIGHTS_HOLD_MAX_S, when the bike stops being safe to service, or when emcool loses the bus — so a
+ * dropped phone cannot leave the bike dark. Pressing "off" again while it holds restarts that timer.
+ *
+ * Shown only when the firmware says LIGHTS_CONTROL_ENABLED is on (status.lights.enabled); the status
+ * is the firmware's, so an older build with no `lights` field simply never offers it. Stop/brake and
+ * indicators are not part of it.
+ */
+function LiveLightsSection() {
+  return div(() => {
+    const lights = /** @type {{ enabled?: boolean, holding?: boolean, remainingS?: number | null } | undefined} */ (
+      /** @type {any} */ (state.val?.status)?.lights
+    );
+    if (!lights?.enabled) {
+      return div();
+    }
+    const holding = lights.holding === true;
+    return div(
+      h3({ class: "sheet-title" }, "Lights off — live"),
+      div(
+        { class: "action-note", style: `color:${MUTED}` },
+        "Switches the headlight and the front and rear position lights off now, with no key-cycle, and keeps " +
+          "them off while emcool holds a diagnostic session on the bike. Stop/brake and the indicators are left " +
+          "alone. Nothing is saved to the bike and no fault is left on the dash."
+      ),
+      div(
+        { class: "action-block settings-card" },
+        div(
+          { class: "action-note caution" },
+          "⚠️ Not road-legal after dark while held. It releases by itself after a time limit, if the bike stops " +
+            "being safe to service, or if emcool loses the bus — and the lamps come back on release."
+        ),
+        holding
+          ? div(
+              { class: "action-note" },
+              `Holding — the lights are being kept off. Releases itself in about ${lights.remainingS ?? "?"} s.`
+            )
+          : div(),
+        LiveLightsButton(true, holding)
+      ),
+      div(
+        { class: "action-block settings-card" },
+        div({ class: "action-note" }, "Ends the hold at once; the lamps return to the bike's own control."),
+        LiveLightsButton(false, holding)
+      )
+    );
+  });
+}
+
+/**
+ * One of the live-lights buttons. `off` = start (or extend) the hold, otherwise release it. Two taps
+ * with the shared dwell, like every other write here. Release is never disabled by the write-table
+ * gate: it must always be possible to hand the lamps back.
+ *
+ * @param {boolean} off @param {boolean} holding
+ */
+function LiveLightsButton(off, holding) {
+  const key = off ? "live-lights-off" : "live-lights-restore";
+  return OwnerActionRow(
+    "Live lights control",
+    button(
+      {
+        class: off ? "action writes" : "action",
+        onkeydown: refuseKeyRepeat,
+        disabled: () => busy.val || writing.val || (off ? !canWrite() : false),
+        onclick: () => {
+          if (armed.val !== key) {
+            arm(key);
+            return;
+          }
+          if (!armDwellElapsed()) {
+            return;
+          }
+          armed.val = "";
+          void performLiveLights(off);
+        },
+      },
+      () => {
+        if (writing.val) {
+          return "⏳  Writing…";
+        }
+        if (busy.val) {
+          return "⏳  Working…";
+        }
+        if (off) {
+          if (armed.val === key) {
+            return holding ? "⚠️  Tap again to extend the hold" : "⚠️  Tap again to turn the lights OFF now";
+          }
+          return holding ? "🌑  Keep them off (restart the timer)" : "🌑  Turn off headlight & position lights NOW";
+        }
+        return armed.val === key ? "⚠️  Tap again to release" : "💡  Release — lights back on";
+      }
+    ),
+    () => (armed.val === key ? "Confirm" : off ? "Hold off" : "Release")
+  );
+}
+
+/**
+ * @param {boolean} off
+ */
+async function performLiveLights(off) {
+  writing.val = true;
+  try {
+    const query = new URLSearchParams(off ? { action: "lights-off", confirm: "lights-off" } : { action: "lights-restore" });
+    await send(query);
+  } finally {
+    writing.val = false;
+    armed.val = "";
+  }
+}
+
+/**
  * Two buttons that turn EVERY light off and back on — the headlight section's move applied
  * to all five circuits in LIGHT_CIRCUITS at once.
  *
@@ -1011,37 +1156,35 @@ function HeadlightButton(off) {
  *
  * Hidden when the bike's table has no BEAM_MAX_CURR_TH, for the reason HeadlightSection is:
  * a write by index against a table that lacks these params is what the gate exists to refuse.
+ *
+ * Rendered twice: once for the three forward lights (headlight, front and rear position) and once
+ * for every circuit. Same machinery; `circuits` picks the set and `keyPrefix` keeps the two
+ * pairs of buttons' arm keys apart.
+ *
+ * @param {string} title @param {LightCircuit[]} circuits @param {string} keyPrefix
+ * @param {string} intro @param {string} legalNote
  */
-function AllLightsSection() {
+function AllLightsSection(title, circuits, keyPrefix, intro, legalNote) {
   return div(() => {
     if (!beamTarget()) {
       return div();
     }
     return div(
-      h3({ class: "sheet-title" }, "All lights"),
-      div(
-        { class: "action-note", style: `color:${MUTED}` },
-        `Runs the headlight move on all ${LIGHT_CIRCUITS.length} circuits — headlight, front and rear position, ` +
-          "stop/brake and indicators. Each comes up off at the next key-cycle with its own open-circuit fault on the " +
-          "dash. Reversible: disabling first saves each circuit's healthy value, and restore writes those back."
-      ),
+      h3({ class: "sheet-title" }, title),
+      div({ class: "action-note", style: `color:${MUTED}` }, intro),
       div(
         { class: "action-block settings-card" },
         // Both cautions ABOVE the button, on the way to the thumb — the same placement the
         // headlight's "not immediate" line uses. The road-legal one leads: it is the whole
         // reason not to press this, and it is reversible, so it is caution (amber) and NOT
         // the red no-undo tier, which means something this is not.
+        div({ class: "action-note caution" }, legalNote),
         div(
           { class: "action-note caution" },
-          "⚠️ Leaves the bike NOT road-legal — no brake light, no indicators, no headlight. For a parked or " +
-            "stand-bound bike only; restore every light before riding."
-        ),
-        div(
-          { class: "action-note caution" },
-          "⚠️ Not immediate. Every light stays on for the rest of THIS power-on and comes up dark only at the next " +
+          "⚠️ Not immediate. Each of these lights stays on for the rest of THIS power-on and comes up dark only at the next " +
             "key-cycle, each with a lighting fault on the dash until restored."
         ),
-        AllLightsButton(true)
+        AllLightsButton(true, circuits, keyPrefix)
       ),
       div(
         { class: "action-block settings-card" },
@@ -1051,7 +1194,7 @@ function AllLightsSection() {
             "catalogue if nothing was saved (a different phone, cleared storage), which may not match this bike. " +
             "All lights return at the next key-cycle and the faults clear themselves."
         ),
-        AllLightsButton(false)
+        AllLightsButton(false, circuits, keyPrefix)
       ),
       // The per-circuit progress of a run in flight, and where a partial run stopped. Muted:
       // the outcome summary lands in `message` (Outcome, above) when the run finishes.
@@ -1067,9 +1210,12 @@ function AllLightsSection() {
  * reads every circuit's value inline, then writes the survivors in one batched session.
  *
  * @param {boolean} off
+ * @param {LightCircuit[]} circuits
+ * @param {string} keyPrefix
  */
-function AllLightsButton(off) {
-  const key = off ? "all-lights-off" : "all-lights-restore";
+function AllLightsButton(off, circuits, keyPrefix) {
+  const key = `${keyPrefix}-${off ? "off" : "restore"}`;
+  const everyLight = circuits === LIGHT_CIRCUITS;
   return OwnerActionRow(
     "Light fault thresholds",
     button(
@@ -1089,7 +1235,7 @@ function AllLightsButton(off) {
             return;
           }
           armed.val = "";
-          void performAllLights(off);
+          void performAllLights(off, circuits);
         },
       },
       () => {
@@ -1107,9 +1253,11 @@ function AllLightsButton(off) {
             : "⚠️  Blocked until a sweep has recorded the A8's TABLE_TYPE (277) — see above";
         }
         if (off) {
-          return armed.val === key ? "⚠️  Tap again to turn OFF every light" : "🌑  Turn off ALL lights";
+          return armed.val === key ? "⚠️  Tap again to turn OFF " + (everyLight ? "every light" : "these lights")
+            : everyLight ? "🌑  Turn off ALL lights" : "🌑  Turn off headlight & position lights";
         }
-        return armed.val === key ? "⚠️  Tap again to restore every light" : "💡  Restore ALL lights";
+        return armed.val === key ? "⚠️  Tap again to restore " + (everyLight ? "every light" : "these lights")
+          : everyLight ? "💡  Restore ALL lights" : "💡  Restore headlight & position lights";
       }
     ),
     () => (armed.val === key ? "Confirm" : off ? "Disable" : "Restore")
@@ -1127,8 +1275,9 @@ function AllLightsButton(off) {
  * summed into `message` (rendered by Outcome, up the sheet).
  *
  * @param {boolean} off
+ * @param {LightCircuit[]} circuits  which circuits this run covers
  */
-async function performAllLights(off) {
+async function performAllLights(off, circuits) {
   writing.val = true;
   // Held for the WHOLE run — the per-circuit reads AND the batch. readTargetValue does not touch
   // `busy`; the single send() drops it on its way out, but result-handling after it is
@@ -1152,14 +1301,14 @@ async function performAllLights(off) {
   const toWrite = [];
   try {
     // ── Read each circuit and decide what, if anything, to write ────────────
-    for (let position = 0; position < LIGHT_CIRCUITS.length; position++) {
-      const circuit = LIGHT_CIRCUITS[position];
+    for (let position = 0; position < circuits.length; position++) {
+      const circuit = circuits[position];
       const target = listing.val.find(candidate => candidate.name === circuit.param) ?? null;
       if (!target) {
         skipped.push(`${circuit.label} (not in this bike's table)`);
         continue;
       }
-      lightsProgress.val = `Reading ${circuit.label}… (${position + 1} of ${LIGHT_CIRCUITS.length})`;
+      lightsProgress.val = `Reading ${circuit.label}… (${position + 1} of ${circuits.length})`;
       const read = await readTargetValue(target);
       if (!read.ok) {
         failed.push(`${circuit.label}: could not read it (${read.reason})`);
@@ -1270,7 +1419,7 @@ function summariseAllLights(off, done, skipped, failed, fellBack, unreachable) {
     parts.push("Stopped early: emcool stopped answering. Read the values back before trying again.");
   }
   if (parts.length === 0) {
-    return `Nothing to do — every light was already ${off ? "off" : "restored"}.`;
+    return `Nothing to do — every light in this group was already ${off ? "off" : "restored"}.`;
   }
   if (off && failed.length === 0 && !unreachable) {
     parts.push(
