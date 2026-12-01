@@ -264,29 +264,6 @@ function PositionLightsSection() {
   );
 }
 
-/**
- * The Outputs tab's controls: switch the headlight and position lights off, live (no key-cycle)
- * or at the next key-cycle. The live section appears only when LIGHTS_CONTROL_ENABLED is on.
- */
-export function OutputsControls() {
-  return div(
-    { class: "write-controls" },
-    Availability(false),
-    () =>
-      !state.val && message.val
-        ? div(
-            { class: "action-note failure" },
-            message.val,
-            button({ class: "settings-button", onclick: () => void refreshOutputs() }, "Try again")
-          )
-        : div(),
-    // Always rendered, whatever the status says: a missed or refused /vcu-write read must not hide
-    // the options. The buttons stay disabled (canReach) until the status says writing is possible,
-    // and Availability above gives the reason.
-    div(LiveLightsSection(), () => (state.val ? liveLightsNote() : div()), PositionLightsSection())
-  );
-}
-
 export function VcuWrite() {
   return div(
     // The only amber heading: the line the sheet's read half ends at.
@@ -1178,8 +1155,23 @@ function LiveLightsButton(off, holding) {
 async function performLiveLights(off) {
   writing.val = true;
   try {
-    const query = new URLSearchParams(off ? { action: "lights-off", confirm: "lights-off" } : { action: "lights-restore" });
-    await send(query);
+    // Through the bike's console (`lights off` / `lights restore`), not /vcu-write: the console path
+    // is what answers reliably on the bench, and it runs the same runner. The reply is the console's
+    // own printed result.
+    const response = await request("/console", {
+      method: "POST",
+      headers: { "X-Emcool": "console", "Content-Type": "application/json" },
+      body: JSON.stringify({ line: off ? "lights off" : "lights restore" }),
+    });
+    const reply = /** @type {{ ok?: boolean, output?: string }} */ (await response.json());
+    // Refresh the holding display first: a failed refresh writes its own message, and the lights
+    // result must be the last word.
+    await fetchStatus(false, 0, true);
+    message.val = (reply.output ?? "").trim() || (reply.ok ? "Done." : "The bike gave no answer.");
+  } catch (error) {
+    message.val =
+      `Could not reach emcool — ${error instanceof Error ? error.message : String(error)}. ` +
+      "The lights may or may not have changed; check the bike.";
   } finally {
     writing.val = false;
     armed.val = "";
@@ -2686,21 +2678,6 @@ async function send(query) {
 /** @param {string} label @param {() => Element} control */
 function Field(label, control) {
   return div({ class: "probe-field" }, div({ class: "probe-label" }, label), control());
-}
-
-/**
- * The Outputs tab's refresh: the status only, `list=0`. The parameter listing is 14 KB of the 22 KB
- * the full status asks for and nothing here uses it, so a flaky link has far less to drop.
- * Retries once, because the first request after a tab change is the one that tends to fail.
- */
-export async function refreshOutputs() {
-  armed.val = "";
-  lightsProgress.val = "";
-  message.val = "";
-  if (!(await fetchStatus(false, 0, true))) {
-    message.val = "";
-    await fetchStatus(false, 0, true);
-  }
 }
 
 /** Called by ./service-mode.js whenever the sheet opens. Refreshes, disarms and re-folds everything. */
