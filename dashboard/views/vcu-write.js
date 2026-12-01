@@ -235,6 +235,20 @@ const SAVED_LIGHTS_KEY = "emcool.lightHealthyMax";
  */
 const headlightExpected = van.state(/** @type {number | null} */ (null));
 
+/** Why the live section is absent, when it is: firmware too old to know it, or the setting off. */
+function liveLightsNote() {
+  const lights = /** @type {any} */ (state.val?.status)?.lights;
+  if (lights?.enabled) return div();
+  return div(
+    { class: "action-note" },
+    lights === undefined
+      ? "Live lights-off (no key-cycle) needs newer emcool firmware than the one running now. " +
+          "The key-cycle option below works without it."
+      : "Live lights-off (no key-cycle) is off: set LIGHTS_CONTROL_ENABLED 1 and restart emcool. " +
+          "The key-cycle option below works without it."
+  );
+}
+
 /** The one-button "Headlight & position lights" section — the key-cycle variant. */
 function PositionLightsSection() {
   return AllLightsSection(
@@ -258,18 +272,19 @@ export function OutputsControls() {
   return div(
     { class: "write-controls" },
     Availability(false),
-    () => (!hasControls() && message.val ? div({ class: "action-note failure" }, message.val) : div()),
+    () =>
+      !hasControls() && message.val
+        ? div(
+            { class: "action-note failure" },
+            message.val,
+            button({ class: "settings-button", onclick: () => void refreshOutputs() }, "Try again")
+          )
+        : div(),
     () =>
       hasControls()
         ? div(
             LiveLightsSection(),
-            state.val?.status.lights?.enabled
-              ? div()
-              : div(
-                  { class: "action-note" },
-                  "Live lights-off (no key-cycle) is off: set LIGHTS_CONTROL_ENABLED 1 and restart. " +
-                    "The key-cycle option below works without it."
-                ),
+            liveLightsNote(),
             PositionLightsSection()
           )
         : div()
@@ -2671,6 +2686,21 @@ async function send(query) {
 /** @param {string} label @param {() => Element} control */
 function Field(label, control) {
   return div({ class: "probe-field" }, div({ class: "probe-label" }, label), control());
+}
+
+/**
+ * The Outputs tab's refresh: the status only, `list=0`. The parameter listing is 14 KB of the 22 KB
+ * the full status asks for and nothing here uses it, so a flaky link has far less to drop.
+ * Retries once, because the first request after a tab change is the one that tends to fail.
+ */
+export async function refreshOutputs() {
+  armed.val = "";
+  lightsProgress.val = "";
+  message.val = "";
+  if (!(await fetchStatus(false, 0, true))) {
+    message.val = "";
+    await fetchStatus(false, 0, true);
+  }
 }
 
 /** Called by ./service-mode.js whenever the sheet opens. Refreshes, disarms and re-folds everything. */

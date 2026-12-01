@@ -3,12 +3,12 @@
 // two position lights, off live or at the next key-cycle. Not in the handlebar cycle on purpose: it
 // is reached by a tap, never by a gesture.
 import van from "../vendor/van-1.6.1.js";
-import { OutputsControls, refreshVcuWrite } from "./vcu-write.js";
+import { OutputsControls, refreshOutputs } from "./vcu-write.js";
 
 const { div } = van.tags;
 
 export function OutputsView() {
-  void refreshVcuWrite();
+  void refreshOutputs();
   return div(
     { class: "view riding-view outputs-view" },
     div({ class: "riding-heading" }, "Outputs", div({ class: "sub" }, "Lights · parked bike only")),
