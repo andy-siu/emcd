@@ -273,21 +273,17 @@ export function OutputsControls() {
     { class: "write-controls" },
     Availability(false),
     () =>
-      !hasControls() && message.val
+      !state.val && message.val
         ? div(
             { class: "action-note failure" },
             message.val,
             button({ class: "settings-button", onclick: () => void refreshOutputs() }, "Try again")
           )
         : div(),
-    () =>
-      hasControls()
-        ? div(
-            LiveLightsSection(),
-            liveLightsNote(),
-            PositionLightsSection()
-          )
-        : div()
+    // Always rendered, whatever the status says: a missed or refused /vcu-write read must not hide
+    // the options. The buttons stay disabled (canReach) until the status says writing is possible,
+    // and Availability above gives the reason.
+    div(LiveLightsSection(), () => (state.val ? liveLightsNote() : div()), PositionLightsSection())
   );
 }
 
